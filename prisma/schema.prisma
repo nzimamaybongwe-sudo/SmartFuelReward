@@ -1,0 +1,318 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ATTENDANT
+  MANAGER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+}
+
+enum Tier {
+  BRONZE
+  SILVER
+  GOLD
+}
+
+enum TransactionStatus {
+  PENDING
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+
+enum ConfirmationMethod {
+  QR_SCAN
+  OTP_FALLBACK
+  MANUAL_CODE
+}
+
+enum LedgerType {
+  EARN
+  REDEEM
+  ADJUST
+  EXPIRE
+}
+
+enum RedemptionStatus {
+  ISSUED
+  APPLIED
+  CANCELLED
+  EXPIRED
+}
+
+enum InventoryLogType {
+  SALE
+  RESTOCK
+  ADJUSTMENT
+  CALIBRATION
+}
+
+model Station {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  name      String
+  location  String
+  timezone  String   @default("Africa/Mbabane")
+  currency  String   @default("E")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  staff        User[]
+  tanks        Tank[]
+  transactions Transaction[]
+  rewards      Reward[]
+  redemptions  Redemption[]
+  loyaltyRules LoyaltyRule[]
+  forecastRuns ForecastRun[]
+}
+
+model User {
+  id            String     @id @default(uuid()) @db.VarChar(36)
+  name          String
+  phone         String     @unique
+  email         String?    @unique
+  passwordHash  String?
+  role          Role       @default(CUSTOMER)
+  stationId     String?    @db.VarChar(36)
+  status        UserStatus @default(ACTIVE)
+  phoneVerified Boolean    @default(false)
+  emailVerified Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  station               Station?       @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  customerProfile       Customer?
+  attendantTransactions Transaction[]  @relation("AttendantTransactions")
+  priceChanges          PriceHistory[]
+  inventoryActions      InventoryLog[]
+  auditLogs             AuditLog[]
+  otpCodes              OtpCode[]
+}
+
+model OtpCode {
+  id        String    @id @default(uuid()) @db.VarChar(36)
+  userId    String?   @db.VarChar(36)
+  target    String    @db.VarChar(191)
+  channel   String    @default("EMAIL") @db.VarChar(16)
+  code      String    @db.VarChar(16)
+  purpose   String    @default("VERIFY") @db.VarChar(32)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([target, code])
+}
+
+model Customer {
+  id             String   @id @default(uuid()) @db.VarChar(36)
+  userId         String   @unique @db.VarChar(36)
+  memberCode     String   @unique
+  pointsBalance  Int      @default(0)
+  lifetimePoints Int      @default(0)
+  tier           Tier     @default(BRONZE)
+  joinedAt       DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  ledger       LoyaltyLedger[]
+  redemptions  Redemption[]
+}
+
+model FuelType {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  name      String
+  code      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tanks        Tank[]
+  transactions Transaction[]
+  forecastRuns ForecastRun[]
+}
+
+model Tank {
+  id                     String   @id @default(uuid()) @db.VarChar(36)
+  stationId              String   @db.VarChar(36)
+  fuelTypeId             String   @db.VarChar(36)
+  capacityLitres         Decimal  @db.Decimal(10, 2)
+  currentLitres          Decimal  @db.Decimal(10, 2)
+  reorderThresholdLitres Decimal  @db.Decimal(10, 2)
+  pricePerLitreCents     Int
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  station      Station        @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  fuelType     FuelType       @relation(fields: [fuelTypeId], references: [id], onDelete: Restrict)
+  priceHistory PriceHistory[]
+  logs         InventoryLog[]
+
+  @@unique([stationId, fuelTypeId])
+}
+
+model PriceHistory {
+  id                 String   @id @default(uuid()) @db.VarChar(36)
+  tankId             String   @db.VarChar(36)
+  pricePerLitreCents Int
+  effectiveFrom      DateTime @default(now())
+  setById            String?  @db.VarChar(36)
+  createdAt          DateTime @default(now())
+
+  tank  Tank  @relation(fields: [tankId], references: [id], onDelete: Cascade)
+  setBy User? @relation(fields: [setById], references: [id], onDelete: SetNull)
+}
+
+model Transaction {
+  id                 String              @id @default(uuid()) @db.VarChar(36)
+  stationId          String              @db.VarChar(36)
+  customerId         String?             @db.VarChar(36)
+  attendantId        String              @db.VarChar(36)
+  fuelTypeId         String              @db.VarChar(36)
+  litres             Decimal             @db.Decimal(10, 2)
+  unitPriceCents     Int
+  grossAmountCents   Int
+  discountCents      Int                 @default(0)
+  amountCents        Int
+  pointsAwarded      Int
+  qrToken            String              @unique
+  manualCode         String
+  status             TransactionStatus   @default(PENDING)
+  confirmationMethod ConfirmationMethod?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  confirmedAt        DateTime?
+  expiresAt          DateTime
+
+  station       Station        @relation(fields: [stationId], references: [id], onDelete: Restrict)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  attendant     User           @relation("AttendantTransactions", fields: [attendantId], references: [id], onDelete: Restrict)
+  fuelType      FuelType       @relation(fields: [fuelTypeId], references: [id], onDelete: Restrict)
+  ledgerEntries LoyaltyLedger[]
+  inventoryLogs InventoryLog[]
+
+  @@index([stationId, confirmedAt])
+  @@index([customerId, confirmedAt])
+}
+
+model LoyaltyLedger {
+  id            String     @id @default(uuid()) @db.VarChar(36)
+  customerId    String     @db.VarChar(36)
+  transactionId String?    @db.VarChar(36)
+  type          LedgerType
+  points        Int
+  balanceAfter  Int
+  note          String
+  createdAt     DateTime   @default(now())
+
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+}
+
+model Reward {
+  id               String   @id @default(uuid()) @db.VarChar(36)
+  stationId        String?  @db.VarChar(36)
+  name             String
+  pointsCost       Int
+  valueAmountCents Int
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  station     Station?     @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  redemptions Redemption[]
+}
+
+model Redemption {
+  id                  String           @id @default(uuid()) @db.VarChar(36)
+  customerId          String           @db.VarChar(36)
+  rewardId            String           @db.VarChar(36)
+  pointsSpent         Int
+  valueAmountCents    Int
+  code                String           @unique
+  status              RedemptionStatus @default(ISSUED)
+  redeemedAt          DateTime         @default(now())
+  appliedAt           DateTime?
+  redeemedAtStationId String?          @db.VarChar(36)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  reward            Reward   @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  redeemedAtStation Station? @relation(fields: [redeemedAtStationId], references: [id], onDelete: SetNull)
+}
+
+model InventoryLog {
+  id            String           @id @default(uuid()) @db.VarChar(36)
+  tankId        String           @db.VarChar(36)
+  type          InventoryLogType
+  litresDelta   Decimal          @db.Decimal(10, 2)
+  levelAfter    Decimal          @db.Decimal(10, 2)
+  transactionId String?          @db.VarChar(36)
+  performedById String?          @db.VarChar(36)
+  note          String?
+  createdAt     DateTime         @default(now())
+
+  tank        Tank         @relation(fields: [tankId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  performedBy User?        @relation(fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([tankId, createdAt])
+}
+
+model LoyaltyRule {
+  id                    String   @id @default(uuid()) @db.VarChar(36)
+  stationId             String?  @db.VarChar(36)
+  pointsPerCurrencyUnit Decimal  @db.Decimal(6, 4) @default(0.1000)
+  tierThresholds        Json
+  pointsExpiryDays      Int?
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  station Station? @relation(fields: [stationId], references: [id], onDelete: SetNull)
+}
+
+model ForecastRun {
+  id           String   @id @default(uuid()) @db.VarChar(36)
+  stationId    String   @db.VarChar(36)
+  fuelTypeId   String   @db.VarChar(36)
+  method       String
+  generatedAt  DateTime @default(now())
+  horizonDays  Int
+  results      Json
+  errorMetrics Json
+  createdAt    DateTime @default(now())
+
+  station  Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  fuelType FuelType @relation(fields: [fuelTypeId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  actorId   String?  @db.VarChar(36)
+  action    String
+  entity    String
+  entityId  String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+}

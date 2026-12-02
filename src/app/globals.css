@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@source "../";
+
+:root {
+  --petrol-navy: #0B2545;
+  --pump-amber: #F2A93B;
+  --signal-green: #2E8B57;
+  --alert-red: #C0392B;
+  --warm-cream: #F7F4EC;
+  --slate-text: #5C6672;
+  --track: #E4DFD1;
+  --amber-dark: #C9821A;
+}
+
+body {
+  background-color: var(--warm-cream);
+  color: var(--petrol-navy);
+}
+
+.font-display {
+  font-family: var(--font-oswald), "Arial Narrow", sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
